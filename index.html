@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lector de datos de Riot</title>
+<meta name="claude:search" content="Herramienta que lee el archivo .zip de datos personales que entrega Riot Games y lo convierte en un resumen fácil de entender. La persona sube el zip y ve su cuenta, compras, partidas, accesos, reportes y sanciones en tablas y barras, sin leer JSON. Parecido a un panel de estadísticas de jugador.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111318);--ink:light-dark(#15171d,#eef0f4);--mut:light-dark(#5b606c,#a3a9b6);--line:light-dark(#e3e5ea,#2a2e37);--card:light-dark(#f5f6f8,#1a1d24);--red:#d0021b;--redk:light-dark(#b00016,#ff4a5c);--teal:light-dark(#007f7a,#3fd0c6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;line-height:1.05;margin:0}
+h2{font-size:clamp(30px,5vw,44px);font-weight:800;margin-bottom:6px}
+h3{font-size:22px;font-weight:600;margin:22px 0 8px}
+.w{max-width:1240px;margin:0 auto;padding:0 20px}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600;color:var(--mut);font-size:14px}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.hero{background:var(--red);color:#fff}
+.hero .w{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:32px;padding-top:44px;padding-bottom:44px;align-items:center}
+.hero h1{font-size:clamp(40px,7vw,64px);font-weight:800}
+.hero p{font-size:18px;max-width:34em;margin:14px 0 0}
+.hero .safe{font-size:15px;opacity:.92;margin-top:16px}
+#drop{display:grid;place-items:center;text-align:center;min-height:260px;border:3px dashed rgba(255,255,255,.75);border-radius:18px;padding:24px;cursor:pointer;background:rgba(0,0,0,.12);transition:background .15s}
+#drop.over,#drop:hover{background:rgba(0,0,0,.24)}
+#drop b{font:800 30px/1.1 "Barlow Condensed",sans-serif;display:block}
+#drop span{display:block;margin-top:8px}
+#drop .btn{display:inline-block;margin-top:16px;background:#fff;color:#a00014;font-weight:600;border-radius:999px;padding:12px 24px;min-height:44px}
+#drop:focus-visible{outline:3px solid #fff;outline-offset:4px}
+#status{margin-top:12px;font-weight:600;min-height:1.5em}
+@media(max-width:820px){.hero .w{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header class="hero"><div class="w">
+  <div>
+    <h1>Tu cuenta de Riot, explicada</h1>
+    <p>Sube el archivo <b>.zip</b> que Riot te envió cuando pediste tus datos. Esta página lo abre y te muestra en español claro qué compraste, cuánto jugaste, desde dónde entraste, qué reportes tienes y más.</p>
+    <p class="safe">Tu archivo se lee solo en tu navegador. No se sube a ningún servidor.</p>
+  </div>
+  <div>
+    <label id="drop" tabindex="0" for="file">
+      <div><b>Arrastra tu .zip aquí</b><span>o haz clic para elegirlo</span><span class="btn">Elegir archivo</span></div>
+    </label>
+    <input id="file" type="file" accept=".zip,application/zip" hidden>
+    <div id="status" role="status"></div>
+  </div>
+</div></header>
+
+<style>
+nav.sec{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav.sec .scroll{display:flex;gap:4px;white-space:nowrap;padding:6px 0}
+nav.sec a{color:var(--ink);text-decoration:none;padding:10px 12px;border-radius:8px;font-weight:500}
+nav.sec a:hover,nav.sec a:focus-visible{background:var(--card)}
+@media(max-width:900px){nav.sec{position:static}}
+section{padding:40px 0;border-bottom:1px solid var(--line)}
+.lead{color:var(--mut);max-width:44em;margin:0 0 18px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:18px 0}
+.kpi{background:var(--card);border-radius:12px;padding:14px 16px}
+.kpi b{display:block;font:800 clamp(28px,4vw,38px)/1.05 "Barlow Condensed",sans-serif}
+.kpi span{color:var(--mut);font-size:14px}
+.kpi.hot b{color:var(--redk)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px}
+.bars{display:grid;gap:6px}
+.bar{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:18px;background:var(--teal);border-radius:0 4px 4px 0;min-width:2px}
+.bar em{font-style:normal;font-variant-numeric:tabular-nums;color:var(--mut)}
+.bar:hover i{filter:brightness(1.15)}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:600;background:var(--card)}
+.pill.ok{color:var(--teal)}.pill.bad{color:var(--redk)}
+.empty{color:var(--mut);font-style:italic}
+.games{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.game{background:var(--card);border-radius:12px;padding:16px}
+.game h3{margin:0 0 6px}
+.game p{margin:4px 0;font-size:15px}
+.tools{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+input[type=search],select{font:16px Barlow,sans-serif;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px}
+input[type=search]{flex:1 1 220px}
+button.more{font:600 15px Barlow,sans-serif;padding:10px 18px;min-height:44px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;margin-top:10px}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.note{font-size:14px;color:var(--mut)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips span{background:var(--card);border-radius:6px;padding:3px 9px;font-size:14px}
+#intro{padding:40px 0}
+details summary{cursor:pointer;list-style:none;min-height:44px}details summary::-webkit-details-marker{display:none}details summary h3{display:inline-block;color:var(--teal)}details summary h3::after{content:' — ver';font-size:16px;font-family:Barlow,sans-serif;font-weight:500}details[open] summary h3::after{content:' — ocultar'}
+#intro ol{max-width:44em;padding-left:1.2em}
+#intro li{margin:6px 0}
+</style>
+<div id="intro"><div class="w">
+  <h2>Cómo funciona</h2>
+  <ol>
+    <li>Pide tus datos en el sitio de soporte de Riot (Privacidad → solicitud de datos). Te llega un correo con un enlace para descargar un <b>.zip</b>.</li>
+    <li>Arrastra ese .zip al recuadro rojo de arriba, sin descomprimirlo.</li>
+    <li>Abajo aparece tu resumen por secciones: cuenta, juegos, tienda, accesos, conducta, chat y una guía de cada archivo.</li>
+  </ol>
+  <p class="note">Funciona con cualquier exportación de Riot que tenga el mismo formato. Si a tu archivo le falta alguna parte, esa sección dirá “sin datos”.</p>
+</div></div>
+<div id="out"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+{
+const CH={"1":"Annie","2":"Olaf","3":"Galio","4":"Twisted Fate","5":"Xin Zhao","6":"Urgot","7":"LeBlanc","8":"Vladimir","9":"Fiddlesticks","10":"Kayle","11":"Master Yi","12":"Alistar","13":"Ryze","14":"Sion","15":"Sivir","16":"Soraka","17":"Teemo","18":"Tristana","19":"Warwick","20":"Nunu y Willump","21":"Miss Fortune","22":"Ashe","23":"Tryndamere","24":"Jax","25":"Morgana","26":"Zilean","27":"Singed","28":"Evelynn","29":"Twitch","30":"Karthus","31":"Cho'Gath","32":"Amumu","33":"Rammus","34":"Anivia","35":"Shaco","36":"Dr. Mundo","37":"Sona","38":"Kassadin","39":"Irelia","40":"Janna","41":"Gangplank","42":"Corki","43":"Karma","44":"Taric","45":"Veigar","48":"Trundle","50":"Swain","51":"Caitlyn","53":"Blitzcrank","54":"Malphite","55":"Katarina","56":"Nocturne","57":"Maokai","58":"Renekton","59":"Jarvan IV","60":"Elise","61":"Orianna","62":"Wukong","63":"Brand","64":"Lee Sin","67":"Vayne","68":"Rumble","69":"Cassiopeia","72":"Skarner","74":"Heimerdinger","75":"Nasus","76":"Nidalee","77":"Udyr","78":"Poppy","79":"Gragas","80":"Pantheon","81":"Ezreal","82":"Mordekaiser","83":"Yorick","84":"Akali","85":"Kennen","86":"Garen","89":"Leona","90":"Malzahar","91":"Talon","92":"Riven","96":"Kog'Maw","98":"Shen","99":"Lux","101":"Xerath","102":"Shyvana","103":"Ahri","104":"Graves","105":"Fizz","106":"Volibear","107":"Rengar","110":"Varus","111":"Nautilus","112":"Viktor","113":"Sejuani","114":"Fiora","115":"Ziggs","117":"Lulu","119":"Draven","120":"Hecarim","121":"Kha'Zix","122":"Darius","126":"Jayce","127":"Lissandra","131":"Diana","133":"Quinn","134":"Syndra","136":"Aurelion Sol","141":"Kayn","142":"Zoe","143":"Zyra","145":"Kai'Sa","150":"Gnar","154":"Zac","157":"Yasuo","161":"Vel'Koz","163":"Taliyah","164":"Camille","201":"Braum","202":"Jhin","203":"Kindred","222":"Jinx","223":"Tahm Kench","236":"Lucian","238":"Zed","240":"Kled","245":"Ekko","246":"Qiyana","254":"Vi","266":"Aatrox","267":"Nami","268":"Azir","350":"Yuumi","412":"Thresh","420":"Illaoi","421":"Rek'Sai","427":"Ivern","429":"Kalista","432":"Bard","497":"Rakan","498":"Xayah","516":"Ornn","517":"Sylas","518":"Neeko","523":"Aphelios","555":"Pyke","235":"Senna","875":"Sett","876":"Lillia","777":"Yone","360":"Samira","147":"Seraphine","526":"Rell","234":"Viego","887":"Gwen","166":"Akshan","711":"Vex","221":"Zeri","888":"Renata Glasc","200":"Bel'Veth","895":"Nilah","897":"K'Sante","902":"Milio","910":"Hwei","893":"Aurora","799":"Ambessa","800":"Mel","950":"Naafiri","901":"Smolder","233":"Briar","804":"Yunara"};
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const N=n=>Number(n||0).toLocaleString('es-CL');
+const P=d=>{if(d==null||d==='')return null;if(d instanceof Date)return d;if(typeof d==='number')return new Date(d);let s=String(d).trim().replace(' ','T').replace(/\.0$/,'');if(!/[zZ]|[+-]\d\d:?\d\d$/.test(s))s+='Z';const x=new Date(s);return isNaN(x)?null:x};
+const FD=d=>{d=P(d);return d?d.toLocaleDateString('es-CL',{day:'numeric',month:'short',year:'numeric'}):'—'};
+const FDT=d=>{d=P(d);return d?d.toLocaleString('es-CL',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—'};
+const Y=d=>{d=P(d);return d?d.getFullYear():null};
+const cnt=(a,f)=>{const m=new Map;for(const x of a){const k=f(x);if(k==null)continue;m.set(k,(m.get(k)||0)+1)}return m};
+const sortM=(m,byKey)=>[...m].sort(byKey?(a,b)=>a[0]>b[0]?1:-1:(a,b)=>b[1]-a[1]);
+const hum=s=>String(s||'').toLowerCase().replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
+const tr=(dict,k)=>dict[k]??hum(k);
+
+function bars(rows,unit=''){if(!rows.length)return '<p class="empty">Sin datos.</p>';const mx=Math.max(...rows.map(r=>r[1]),1);return '<div class="bars">'+rows.map(([l,v,t])=>`<div class="bar" title="${esc(t||l+': '+N(v)+unit)}"><span>${esc(l)}</span><i style="width:${(v/mx*100).toFixed(1)}%"></i><em>${N(v)}${esc(unit)}</em></div>`).join('')+'</div>'}
+const kpi=(v,l,hot)=>`<div class="kpi${hot?' hot':''}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`;
+function table(cols,rows,id){return `<div class="scroll"><table class="stack"${id?` id="${id}"`:''}><thead><tr>${cols.map(c=>`<th${c.n?' class="n"':''}>${esc(c.t)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`}
+const row=(cells,cols)=>'<tr>'+cells.map((c,i)=>`<td${cols[i].n?' class="n"':''}>${c}</td>`).join('')+'</tr>';
+
+/* ---------- traducciones ---------- */
+const T_STORE={PURCHASE:'Compra',PROMO_REDEMPTION:'Regalo / promoción',PURCHASE_BUNDLE_ITEM:'Incluido en un paquete',COMMUNITY_REDEMPTION:'Canje de código',PURCHASED_MYSTERY_GIFT:'Regalo misterioso comprado',ITEM_TRANSFER_SENT:'Regalo enviado a otro jugador',ITEM_TRANSFER_RECEIVED:'Regalo recibido',CSR_CREDIT:'Crédito dado por soporte',MYSTERY_PURCHASE:'Compra misteriosa',USER_PURCHASED_RP:'Compra de RP con dinero',REFUND:'Reembolso'};
+const T_CAT={champions:'Campeones',championsskin:'Skins',summoner:'Íconos de invocador',emote:'Gestos',wardskin:'Skins de centinela',hextech:'Botín Hextech (cofres/llaves)',boosts:'Potenciadores',bundles:'Paquetes',runes:'Runas (sistema antiguo)',account:'Servicios de cuenta',event:'Pases de evento',rp:'Compra de RP',other:'Otros'};
+const T_REP={ASSISTING_ENEMY_TEAM:'Ayudar al equipo enemigo',INAPPROPRIATE_NAME:'Nombre inapropiado',LEAVING_AFK:'Abandonar o quedarse AFK',RANK_MANIPULATION:'Manipulación de rango',THIRD_PARTY_TOOLS:'Programas de terceros (trampas)',VERBAL_ABUSE:'Abuso verbal',BOTTING:'Uso de bots',HATE_SPEECH:'Discurso de odio',NEGATIVE_ATTITUDE:'Actitud negativa',CHEATING:'Trampas',INAPPROPRIATE_CHAT:'Chat inapropiado',DISRUPTIVE_BEHAVIOR:'Conducta disruptiva'};
+const T_PEN={LEAVER_BUSTER:'Por abandonar partidas o quedar AFK (LeaverBuster)',CHAT_RESTRICTION:'Restricción de chat',RANKED_RESTRICTION:'Restricción de clasificatorias',QUEUE_DELAY:'Espera en cola'};
+const T_PST={LAPSED:'Ya terminó',ACTIVE:'Activa',EXPIRED:'Ya terminó',REVOKED:'Anulada'};
+const T_AUD={ACCOUNT_STATE_CHANGED:'Cambió el estado de la cuenta',PASSWORD_CHANGED:'Cambio de contraseña',PASSWORD_CHANGE:'Cambio de contraseña',PASSWORD_RESET:'Restablecimiento de contraseña',EMAIL_VALIDATION_REQUESTED:'Se pidió verificar el correo',SEND_VALIDATION_EMAIL:'Riot envió correo de verificación',ANOMALOUS_ACTIVITY:'Riot detectó actividad inusual',EMAIL:'Riot te envió un correo',USER_FIELD_CHANGED:'Cambiaste un dato de la cuenta',EMAIL_CHANGED:'Cambio de correo',MFA_ENABLED:'Activaste verificación en dos pasos',MFA_DISABLED:'Desactivaste verificación en dos pasos'};
+const T_DESC={password:'contraseña','active verified phone number':'número de teléfono verificado',delivered:'entregado',email:'correo'};
+const T_LOG={Login:'Inicio de sesión',Logout:'Cierre de sesión','Logout User':'Cerraste sesión',Authentication:'Verificación de identidad',Disconnect:'Desconexión',Connected:'Conectado',Refresh:'Renovación de sesión','Session Expired':'Sesión expirada','Logout Deadpool':'Cierre automático','Closed':'Sesión cerrada',Purged:'Sesión eliminada',Replace:'Sesión reemplazada','Login Kick':'Expulsado al iniciar','Logout Kick':'Expulsado de la sesión'};
+const T_PROD={'League/TFT PC':'League of Legends / TFT (PC)',riot_client:'Cliente de Riot',VALORANT:'VALORANT','rso-prod':'Inicio de sesión de Riot (web)','rso-authenticator-prod':'Verificación de Riot','Wild Rift':'Wild Rift',TFTm:'TFT móvil',lol:'League of Legends','accountodactyl-prod':'Gestión de cuenta (web)'};
+const T_OUT={Win:'Victoria',Loss:'Derrota',Victory:'Victoria',Defeat:'Derrota',Draw:'Empate',Noncompetitive:'Sin resultado (no competitiva)'};
+const T_PH={in_game:'Durante la partida',pre_game:'Selección de campeón',post_game:'Después de la partida'};
+const T_TO={ALL:'Todos',TEAM:'Tu equipo',PARTY:'Tu grupo'};
+
+const FILE_INFO={
+ 'readme.csv':'Texto de Riot que explica el informe.',
+ 'account_info.json':'Datos básicos de tu cuenta: usuario, Riot ID, correo y fecha de nacimiento.',
+ 'atlas_login_event_uc.json':'Cada vez que iniciaste o cerraste sesión, con fecha, juego y dirección IP.',
+ 'account_audit_events_v1_uc.json':'Cambios importantes de la cuenta (registro antiguo).',
+ 'account_audit_events_v2_uc.json':'Cambios importantes de la cuenta: contraseña, teléfono, correos de seguridad.',
+ 'summoner.json':'Tu nombre y servidor en League of Legends.',
+ 'clash.json':'Teléfono asociado a Clash (oculto en parte por Riot).',
+ 'store_transactions_uc.json':'Todo lo que compraste o recibiste en la tienda de League: campeones, skins, íconos, etc.',
+ 'rp_purchase_history_uc.json':'Compras de RP con dinero real.',
+ 'grouped_reports.json':'Cuántos reportes hiciste y recibiste en League, por motivo.',
+ 'penalty_history.json':'Sanciones que recibiste y su estado.',
+ 'valorant_match_history_uc.json':'Tus partidas de VALORANT con fecha y resultado.',
+ 'valorant_purchase_event_uc.json':'Cosas que desbloqueaste en VALORANT.',
+ 'valorant_payment_event_uc.json':'Pagos con dinero en VALORANT.',
+ 'valorant_grouped_reports.json':'Reportes hechos y recibidos en VALORANT.',
+ 'valorant_audio_transcripts_uc.json':'Transcripciones de chat de voz en VALORANT.',
+ 'wildrift_match_history_uc.json':'Tus partidas de Wild Rift con resultado y rango.',
+ 'wildrift_purchase_event_uc.json':'Compras dentro de Wild Rift.',
+ 'wildrift_payment_event_uc.json':'Pagos con dinero en Wild Rift.',
+ 'wildrift_currency.json':'Monedas que tienes en Wild Rift.',
+ 'wildrift_inventory.json':'Campeones, skins y objetos que tienes en Wild Rift.',
+ 'wildrift_grouped_reports.json':'Reportes hechos y recibidos en Wild Rift.',
+ 'tft_grouped_reports.json':'Reportes hechos y recibidos en TFT.',
+ 'lor_match_history_uc.json':'Partidas de Legends of Runeterra.',
+ 'lor_purchase_history_event_uc.json':'Compras en Legends of Runeterra.',
+ 'lor_payment_history_event_uc.json':'Pagos en Legends of Runeterra.',
+ 'zendesk_tickets.json':'Tus tickets con el soporte de Riot.',
+ 'alphi_chat.json':'Conversaciones con el asistente de soporte.',
+ 'league_audio_transcripts_uc.json':'Transcripciones de voz en League.',
+};
+const fileInfo=n=>{if(FILE_INFO[n])return FILE_INFO[n];if(/^2xko_/.test(n))return 'Datos de 2XKO: '+hum(n.replace(/^2xko_|_uc\.json$|\.json$/g,''));if(/^\d+\.json$/.test(n))return 'Chat de una partida de League.';return ''};
+
+/* ---------- objetos de la tienda ---------- */
+function item(id){
+ id=id||'';const m=id.match(/^([a-z]+)_?(.*)$/i);if(!m)return{cat:'other',name:'(sin nombre)'};
+ let[,p,r]=m;
+ if(p==='champions'){return{cat:p,name:CH[+r]||('Campeón #'+r)}}
+ if(p==='championsskin'){const c=Math.floor(+r/1000),s=+r%1000;return{cat:p,name:`Skin de ${CH[c]||'campeón #'+c} (n.º ${s})`}}
+ if(p==='summoner')return{cat:p,name:'Ícono n.º '+r.replace(/\D/g,'')};
+ if(p==='emote')return{cat:p,name:'Gesto n.º '+r};
+ if(p==='wardskin')return{cat:p,name:'Centinela n.º '+r};
+ if(p==='hextech')return{cat:p,name:'Botín Hextech n.º '+r.replace(/\D/g,'')};
+ if(p==='boosts')return{cat:p,name:'Potenciador n.º '+r};
+ if(p==='bundles')return{cat:p,name:'Paquete n.º '+r};
+ if(p==='runes')return{cat:p,name:'Runa n.º '+r};
+ if(p==='account')return{cat:p,name:/transfer/.test(r)?'Transferencia de cuenta a '+r.split('_').pop():hum(r)};
+ if(p==='event')return{cat:p,name:'Pase de evento n.º '+r.replace(/\D/g,'')};
+ if(p==='rp')return{cat:p,name:N(r.replace(/\D/g,''))+' RP'};
+ return{cat:'other',name:id};
+}
+
+/* ---------- lectura del zip ---------- */
+const drop=$('#drop'),inp=$('#file'),st=$('#status');
+drop.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();inp.click()}});
+['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)load(f)});
+inp.addEventListener('change',()=>{if(inp.files[0])load(inp.files[0])});
+
+async function load(f){
+ st.textContent='Abriendo '+f.name+'…';
+ try{
+  if(typeof JSZip==='undefined')throw new Error('No se pudo cargar el lector de zip. Revisa tu conexión y recarga la página.');
+  const z=await JSZip.loadAsync(f);
+  const ents=Object.values(z.files).filter(e=>!e.dir&&!/(^|\/)(__MACOSX|\.)/.test(e.name));
+  const D={files:[],chats:[]};let i=0;
+  for(const e of ents){
+   i++;if(i%10===0)st.textContent=`Leyendo archivos… ${i} de ${ents.length}`;
+   const base=e.name.split('/').pop(),key=base.toLowerCase();
+   const txt=await e.async('string');let j=null,cnt=null;
+   if(key.endsWith('.json')){try{j=JSON.parse(txt)}catch{j=undefined}}
+   if(Array.isArray(j))cnt=j.length;else if(j&&typeof j==='object')cnt=Object.keys(j).length;
+   if(/chat_logs/.test(e.name)&&j&&j.chat_logs){D.chats.push(j)}else if(j!==undefined&&j!==null)D[key]=j;
+   D.files.push({path:e.name,key,cnt,empty:(Array.isArray(j)&&!j.length)||(j&&typeof j==='object'&&!Array.isArray(j)&&Object.values(j).every(v=>v&&typeof v==='object'&&!Object.keys(v).length)),bad:j===undefined});
+  }
+  if(!D['account_info.json']&&!D['store_transactions_uc.json']&&!D['atlas_login_event_uc.json'])throw new Error('Este zip no parece ser una exportación de datos de Riot.');
+  render(D);
+  st.textContent='Listo. Baja para ver tu resumen.';
+  document.getElementById('intro').hidden=true;
+  $('#out').scrollIntoView({behavior:'smooth'});
+ }catch(err){console.error(err);st.textContent='No se pudo leer el archivo: '+err.message}
+}
+
+/* ---------- render ---------- */
+function render(D){
+ const g=k=>D[k];
+ const acc=g('account_info.json')||{},sum=g('summoner.json')||{};
+ const store=(g('store_transactions_uc.json')||[]).filter(x=>x.is_refunded!=='1');
+ const refunded=(g('store_transactions_uc.json')||[]).filter(x=>x.is_refunded==='1').length;
+ const rpBuy=g('rp_purchase_history_uc.json')||[];
+ const logins=g('atlas_login_event_uc.json')||[];
+ const aud=[...(g('account_audit_events_v1_uc.json')||[]).map(x=>({date:x.event_date,type:x.action,desc:null})),...(g('account_audit_events_v2_uc.json')||[]).map(x=>({date:x.event_date,type:x.event_type,desc:x.description}))].sort((a,b)=>(P(b.date)||0)-(P(a.date)||0));
+ const val=g('valorant_match_history_uc.json')||[],wr=g('wildrift_match_history_uc.json')||[],lor=g('lor_match_history_uc.json')||[];
+ const pens=g('penalty_history.json')||[];
+ const allDates=[...store.map(x=>x.created),...aud.map(x=>x.date),...logins.map(x=>x.event_time_utc),...val.map(x=>x.game_start_time_utc)].map(P).filter(Boolean);
+ const first=allDates.length?new Date(Math.min(...allDates)):null;
+ const years=first?((Date.now()-first)/3.15576e10):0;
+ const rpSpent=store.reduce((s,x)=>s+(x.rp_delta<0?-x.rp_delta:0),0);
+ const beSpent=store.reduce((s,x)=>s+(x.ip_delta<0?-x.ip_delta:0),0);
+ const money=cnt([],x=>x);for(const x of rpBuy)money.set(x.currency_type,(money.get(x.currency_type)||0)+parseFloat(x.amount||0));
+ const moneyTxt=[...money].map(([c,v])=>N(v)+' '+c).join(' + ')||'0';
+ const nLogins=logins.filter(x=>x.event_type==='Login').length;
+ const lastSt=store.length?store.reduce((a,b)=>(P(a.created)>P(b.created)?a:b)):null;
+ const dob=acc.date_of_birth&&+acc.date_of_birth.slice(0,4)>1900?FD(acc.date_of_birth):'No registrada (aparece como “'+(acc.date_of_birth||'—')+'”)';
+ const lolGames=D.chats.length;
+ const totalGames=val.length+wr.length+lor.length;
+
+ let h='';
+ const nav=[['cuenta','Cuenta'],['juegos','Juegos'],['tienda','Tienda de League'],['accesos','Accesos y seguridad'],['conducta','Reportes y sanciones'],['chat','Chat'],['soporte','Soporte'],['archivos','Guía de archivos']];
+ h+=`<nav class="sec"><div class="w scroll">${nav.map(([a,b])=>`<a href="#${a}">${b}</a>`).join('')}</div></nav>`;
+
+ /* Cuenta */
+ h+=`<section id="cuenta"><div class="w"><h2>${esc(acc.game_name||sum.riot_id||'Tu cuenta')}${acc.tagline?' <span style="color:var(--mut)">#'+esc(acc.tagline)+'</span>':''}</h2>
+ <p class="lead">${first?`Tu cuenta tiene registros desde el <b>${FD(first)}</b>: unos <b>${years.toFixed(1).replace('.',',')} años</b>.`:''} ${pens.some(p=>p.status==='ACTIVE')?'Tienes una sanción activa.':'No tienes sanciones activas.'}</p>
+ <div class="kpis">${kpi(moneyTxt,'pagados con dinero real por RP',1)}${kpi(N(rpSpent),'RP gastados en League')}${kpi(N(beSpent),'Esencia azul gastada')}${kpi(N(store.length),'movimientos en la tienda de League')}${kpi(N(nLogins),'inicios de sesión registrados')}${kpi(N(totalGames),'partidas registradas (VALORANT, Wild Rift, LoR)')}</div>
+ ${table([{t:'Dato'},{t:'Valor'}],[
+  ['Usuario para entrar',acc.username],['Riot ID',acc.game_name?acc.game_name+'#'+acc.tagline:sum.riot_id],['Correo',acc.email],['Fecha de nacimiento',dob],['Servidor de League',sum.lol_platform==='LA2'?'LAS (Latinoamérica Sur)':sum.lol_platform==='LA1'?'LAN (Latinoamérica Norte)':sum.lol_platform],['Teléfono (Clash)',g('clash.json')?.phone_number],['RP que te quedan (último registro)',lastSt?N(lastSt.rp_balance)+' RP':null],['Esencia azul (último registro)',lastSt?N(lastSt.ip_balance):null],['Último movimiento en la tienda',lastSt?FD(lastSt.created):null]
+ ].filter(r=>r[1]!=null&&r[1]!=='').map(r=>row([esc(r[0]),esc(r[1])],[{},{}])).join(''))}
+ <p class="note">“RP” son Riot Points (se compran con dinero). “Esencia azul” es la moneda que ganas jugando; en el archivo de Riot aparece como <code>ip</code>, no es tu dirección IP.</p>
+ </div></section>`;
+
+ /* Juegos */
+ const vW=val.filter(x=>x.game_outcome==='Win').length,vL=val.filter(x=>x.game_outcome==='Loss').length;
+ const vMin=val.reduce((s,x)=>{const a=P(x.game_start_time_utc),b=P(x.game_end_time_utc);return s+(a&&b?(b-a)/6e4:0)},0);
+ const wW=wr.filter(x=>x.game_outcome==='Victory').length,wL=wr.filter(x=>x.game_outcome==='Defeat').length;
+ const wMin=wr.reduce((s,x)=>{const a=P(x.game_start_time_utc),b=P(x.game_end_time_utc);return s+(a&&b?(b-a)/6e4:0)},0);
+ const wLast=[...wr].sort((a,b)=>P(b.game_start_time_utc)-P(a.game_start_time_utc)).find(x=>x.player_rank);
+ const inv=g('wildrift_inventory.json')||{},cur=g('wildrift_currency.json')||{};
+ const pct=(a,b)=>a+b?Math.round(a/(a+b)*100)+'%':'—';
+ const range=a=>{const d=a.map(x=>P(x.game_start_time_utc)).filter(Boolean);return d.length?FD(new Date(Math.min(...d)))+' – '+FD(new Date(Math.max(...d))):''};
+ const repOf=k=>{const r=g(k);if(!r)return 0;return Object.values(r.reports_received||{}).reduce((s,v)=>s+v,0)};
+ const card=(t,body,has)=>`<div class="game"><h3>${t}</h3>${has?body:'<p class="empty">Riot no entregó partidas ni compras de este juego.</p>'}</div>`;
+ h+=`<section id="juegos"><div class="w"><h2>Tus juegos</h2><p class="lead">Lo que el archivo dice de cada juego de Riot. Riot no incluye el historial completo de partidas de League; solo las ${lolGames} partidas recientes que tienen registro de chat.</p>
+ <div class="games">
+ ${card('League of Legends',`<p><b>${N(store.filter(x=>x.item_id?.startsWith('champions_')&&x.type!=='ITEM_TRANSFER_SENT').length)}</b> campeones obtenidos</p><p><b>${N(store.filter(x=>x.item_id?.startsWith('championsskin_')).length)}</b> skins obtenidas</p><p><b>${lolGames}</b> partidas recientes con chat${D.chats.length?' ('+FD(D.chats.reduce((a,b)=>a.match_date_utc<b.match_date_utc?a:b).match_date_utc)+' – '+FD(D.chats.reduce((a,b)=>a.match_date_utc>b.match_date_utc?a:b).match_date_utc)+')':''}</p><p><b>${repOf('grouped_reports.json')}</b> reportes recibidos</p>`,store.length||lolGames)}
+ ${card('VALORANT',`<p><b>${val.length}</b> partidas · ${range(val)}</p><p>${vW} victorias, ${vL} derrotas · <b>${pct(vW,vL)}</b> de victorias</p><p>Unas <b>${N(Math.round(vMin/60))}</b> horas jugadas</p><div class="chips">${sortM(cnt(val,x=>x.game_type)).map(([k,v])=>`<span>${esc(k==='Not Applicable'?'Otro':k)}: ${v}</span>`).join('')}</div>`,val.length)}
+ ${card('Wild Rift',`<p><b>${wr.length}</b> partidas · ${range(wr)}</p><p>${wW} victorias, ${wL} derrotas en partidas con resultado · <b>${pct(wW,wL)}</b></p>${wLast?`<p>Último rango: <b>${esc(wLast.player_rank)}</b> (nivel ${esc(wLast.account_level)})</p>`:''}<p>Monedas: ${N(cur.blue_motes)} esencia azul · ${N(cur.poro_coins)} poro monedas · ${N(cur.wild_cores)} Wild Cores</p><p>${(inv.champions||[]).length} campeones · ${(inv.skins||[]).length} skins</p>`,wr.length||(inv.champions||[]).length)}
+ ${card('Teamfight Tactics',`<p>Riot solo entregó reportes: <b>${repOf('tft_grouped_reports.json')}</b> recibidos. Tus inicios de sesión de TFT en PC están junto con League.</p>`,!!g('tft_grouped_reports.json'))}
+ ${card('Legends of Runeterra',`<p><b>${lor.length}</b> partidas</p>`,lor.length)}
+ ${card('2XKO',`<p>Hay datos de 2XKO.</p>`,D.files.some(f=>/2xko/.test(f.key)&&!f.empty))}
+ </div>`;
+ if(val.length){
+  h+=`<details><summary><h3>Partidas de VALORANT (${val.length})</h3></summary>${table([{t:'Fecha'},{t:'Modo'},{t:'Resultado'},{t:'Duración',n:1}],[...val].sort((a,b)=>P(b.game_start_time_utc)-P(a.game_start_time_utc)).map(x=>{const m=Math.round((P(x.game_end_time_utc)-P(x.game_start_time_utc))/6e4);return row([FDT(x.game_start_time_utc),esc(x.game_type==='Not Applicable'?x.game_mode:x.game_type),`<span class="pill ${x.game_outcome==='Win'?'ok':'bad'}">${esc(tr(T_OUT,x.game_outcome))}</span>`,isNaN(m)?'—':m+' min'],[{},{},{},{n:1}])}).join(''),'tv')}</details>`;
+ }
+ if(wr.length){
+  h+=`<details><summary><h3>Partidas de Wild Rift (${wr.length})</h3></summary>${table([{t:'Fecha'},{t:'Tipo'},{t:'Resultado'},{t:'Rango'}],[...wr].sort((a,b)=>P(b.game_start_time_utc)-P(a.game_start_time_utc)).map(x=>row([FDT(x.game_start_time_utc),esc(x.game_type+' · '+x.game_mode),`<span class="pill ${x.game_outcome==='Victory'?'ok':x.game_outcome==='Defeat'?'bad':''}">${esc(tr(T_OUT,x.game_outcome))}</span>`,esc(x.player_rank||'—')],[{},{},{},{}])).join(''))}</details>`;
+  if(inv.champions)h+=`<h3>Tu colección en Wild Rift</h3><p><b>Campeones:</b></p><div class="chips">${inv.champions.map(c=>`<span>${esc(c)}</span>`).join('')}</div>${(inv.skins||[]).length?`<p><b>Skins:</b></p><div class="chips">${inv.skins.map(s=>`<span>${esc(s.champion_name)}</span>`).join('')}</div>`:''}${(inv.backpack||[]).length?`<p><b>Mochila:</b></p><div class="chips">${inv.backpack.map(s=>`<span>${esc(s.name)} × ${N(s.quantity)}</span>`).join('')}</div>`:''}`;
+ }
+ const otherBuys=[...(g('valorant_purchase_event_uc.json')||[]).map(x=>['VALORANT',x]),...(g('wildrift_purchase_event_uc.json')||[]).map(x=>['Wild Rift',x])];
+ if(otherBuys.length)h+=`<h3>Compras dentro de VALORANT y Wild Rift</h3>${table([{t:'Fecha'},{t:'Juego'},{t:'Qué'},{t:'Costo',n:1}],otherBuys.sort((a,b)=>P(b[1].purchase_date)-P(a[1].purchase_date)).map(([gm,x])=>row([FD(x.purchase_date),gm,esc((x.item_name||'(sin nombre)')+(x.item_type?' · '+x.item_type:'')),esc(N(x.spent_currency_amount)+' '+(x.spent_currency_name||''))],[{},{},{},{n:1}])).join(''))}`;
+ h+='</div></section>';
+
+ /* Tienda */
+ const it=store.map(x=>({...x,...item(x.item_id)}));
+ const byCat=sortM(cnt(it,x=>x.cat)).map(([k,v])=>[tr(T_CAT,k),v]);
+ const byYear=sortM(cnt(it,x=>Y(x.created)),1).map(([k,v])=>[String(k),v]);
+ const rpYear=new Map;for(const x of it){if(x.rp_delta<0){const y=Y(x.created);rpYear.set(y,(rpYear.get(y)||0)-x.rp_delta)}}
+ h+=`<section id="tienda"><div class="w"><h2>Tienda de League</h2><p class="lead">Cada cosa que compraste, canjeaste o te regalaron en League. ${refunded?refunded+' movimientos reembolsados no se cuentan.':''}</p>
+ <div class="kpis">${kpi(N(it.filter(x=>x.cat==='champions').length),'campeones')}${kpi(N(it.filter(x=>x.cat==='championsskin').length),'skins')}${kpi(N(it.filter(x=>x.type==='PROMO_REDEMPTION').length),'regalos / promociones')}${kpi(N(rpSpent),'RP gastados')}</div>
+ <div class="grid2"><div><h3>Por tipo de objeto</h3>${bars(byCat)}</div><div><h3>Movimientos por año</h3>${bars(byYear)}</div></div>
+ ${rpYear.size?`<h3>RP gastados por año</h3>${bars(sortM(rpYear,1).map(([k,v])=>[String(k),v]),' RP')}`:''}
+ ${rpBuy.length?`<h3>Compras con dinero real</h3>${table([{t:'Fecha'},{t:'Monto',n:1},{t:'Medio de pago'},{t:'N.º de transacción'}],rpBuy.map(x=>row([FDT(x.created),esc(N(parseFloat(x.amount))+' '+x.currency_type),esc(x.payment_type),esc(x.transaction_number)],[{},{n:1},{},{}])).join(''))}`:''}
+ <h3>Detalle completo</h3>
+ <div class="tools"><input type="search" id="sq" placeholder="Buscar (ej. Ezreal, skin, 2021)" aria-label="Buscar en la tienda"><select id="sc" aria-label="Filtrar por tipo"><option value="">Todos los tipos</option>${[...new Set(it.map(x=>x.cat))].map(c=>`<option value="${esc(c)}">${esc(tr(T_CAT,c))}</option>`).join('')}</select></div>
+ <div id="stbl"></div><button class="more" id="smore" hidden>Ver más</button>
+ <p class="note">Riot entrega solo números para skins, íconos y gestos (por ejemplo “Skin de Kayle n.º 3”). Los campeones sí se muestran por nombre.</p>
+ </div></section>`;
+
+ /* Accesos */
+ const lg=logins.map(x=>({...x,d:P(x.event_time_utc)})).filter(x=>x.d).sort((a,b)=>b.d-a.d);
+ const loginOnly=lg.filter(x=>x.event_type==='Login');
+ const ips=new Set(lg.map(x=>x.ip_address).filter(Boolean));
+ const anom=aud.filter(x=>x.type==='ANOMALOUS_ACTIVITY');
+ const pw=aud.filter(x=>/PASSWORD/.test(x.type)||x.desc==='password');
+ h+=`<section id="accesos"><div class="w"><h2>Accesos y seguridad</h2><p class="lead">Cuándo y desde dónde entraste a tu cuenta, y los cambios de seguridad que Riot registró.</p>
+ <div class="kpis">${kpi(N(loginOnly.length),'inicios de sesión')}${kpi(N(ips.size),'direcciones IP distintas')}${kpi(lg.length?FD(lg[0].d):'—','último acceso registrado')}${kpi(N(anom.length),'avisos de actividad inusual',anom.length)}${kpi(pw.length?FD(pw.map(x=>P(x.date)).sort((a,b)=>b-a)[0]):'—','último cambio de contraseña')}</div>
+ ${anom.length?`<p>Riot detectó <b>actividad inusual</b> (por ejemplo, un inicio de sesión desde un lugar nuevo) en: ${anom.map(x=>FD(x.date)).join(', ')}. Si no fuiste tú, cambia tu contraseña y activa la verificación en dos pasos.</p>`:''}
+ <div class="grid2"><div><h3>Inicios de sesión por año</h3>${bars(sortM(cnt(loginOnly,x=>x.d.getFullYear()),1).map(([k,v])=>[String(k),v]))}</div><div><h3>Desde qué juego o app</h3>${bars(sortM(cnt(loginOnly,x=>tr(T_PROD,x.product||'Desconocido'))))}</div></div>
+ <h3>Cambios en tu cuenta</h3>${aud.length?table([{t:'Fecha'},{t:'Qué pasó'},{t:'Detalle'}],aud.map(x=>row([FDT(x.date),esc(tr(T_AUD,x.type)),esc(x.desc?(T_DESC[x.desc]||x.desc):'')],[{},{},{}])).join('')):'<p class="empty">Sin datos.</p>'}
+ <h3>Registro de sesiones</h3><div class="tools"><input type="search" id="lq" placeholder="Buscar por fecha, juego o IP" aria-label="Buscar en el registro de sesiones"></div><div id="ltbl"></div><button class="more" id="lmore" hidden>Ver más</button>
+ </div></section>`;
+
+ /* Conducta */
+ const repFiles=[['League of Legends','grouped_reports.json'],['VALORANT','valorant_grouped_reports.json'],['TFT','tft_grouped_reports.json'],['Wild Rift','wildrift_grouped_reports.json']];
+ const made=new Map,recv=new Map;
+ for(const[gm,k]of repFiles){const r=g(k);if(!r)continue;for(const[a,v]of Object.entries(r.reports_made||{}))made.set(tr(T_REP,a),(made.get(tr(T_REP,a))||0)+v);for(const[a,v]of Object.entries(r.reports_received||{}))recv.set(tr(T_REP,a),(recv.get(tr(T_REP,a))||0)+v)}
+ const sm=m=>[...m.values()].reduce((a,b)=>a+b,0);
+ h+=`<section id="conducta"><div class="w"><h2>Reportes y sanciones</h2><p class="lead">Cuántas veces reportaste a otros, cuántas veces te reportaron a ti (por motivo) y las sanciones que Riot te aplicó. Un reporte recibido no significa que te hayan sancionado.</p>
+ <div class="kpis">${kpi(N(sm(made)),'reportes que hiciste')}${kpi(N(sm(recv)),'reportes que recibiste')}${kpi(N(pens.length),'sanciones en total')}${kpi(N(pens.filter(p=>p.status==='ACTIVE').length),'sanciones activas',pens.some(p=>p.status==='ACTIVE'))}</div>
+ <div class="grid2"><div><h3>Reportes que hiciste</h3>${bars(sortM(made))}</div><div><h3>Reportes que recibiste</h3>${bars(sortM(recv))}</div></div>
+ <h3>Sanciones</h3>${pens.length?table([{t:'Fecha'},{t:'Motivo'},{t:'Juego'},{t:'Estado'},{t:'Aplicada por'}],[...pens].sort((a,b)=>P(b.date_issued)-P(a.date_issued)).map(p=>row([FDT(p.date_issued),esc(tr(T_PEN,p.restriction_reason)),esc(hum(p.scope)),`<span class="pill ${p.status==='ACTIVE'?'bad':'ok'}">${esc(tr(T_PST,p.status))}</span>`,p.is_manual?'Una persona de Riot':'Sistema automático'],[{},{},{},{},{}])).join('')):'<p class="empty">No tienes sanciones registradas.</p>'}
+ ${pens.some(p=>p.restriction_reason==='LEAVER_BUSTER')?'<p class="note">LeaverBuster es el sistema que castiga abandonar partidas o quedarse inactivo: normalmente te hace esperar unos minutos antes de entrar a la cola. Riot lo anota como “PERMANENT” en el archivo, pero el estado indica si ya terminó.</p>':''}
+ </div></section>`;
+
+ /* Chat */
+ const msgs=[];for(const c of D.chats)for(const[ph,arr]of Object.entries(c.chat_logs||{}))for(const m of arr||[])msgs.push({ph,date:m.timestamp?new Date(m.timestamp):P(c.match_date_utc),who:m.riot_id,to:m.sent_to,txt:m.chat,game:c.game_id});
+ msgs.sort((a,b)=>b.date-a.date);
+ const withChat=new Set(msgs.map(m=>m.game)).size;
+ h+=`<section id="chat"><div class="w"><h2>Chat en partidas</h2><p class="lead">Riot guarda el chat de tus partidas recientes de League. Aquí ves lo que quedó registrado.</p>
+ <div class="kpis">${kpi(N(D.chats.length),'partidas revisadas')}${kpi(N(withChat),'partidas donde escribiste algo')}${kpi(N(msgs.length),'mensajes registrados')}</div>
+ ${msgs.length?table([{t:'Fecha'},{t:'Momento'},{t:'Para'},{t:'Mensaje'}],msgs.map(m=>row([FDT(m.date),esc(tr(T_PH,m.ph)),esc(tr(T_TO,m.to)),esc(m.txt)],[{},{},{},{}])).join('')):'<p class="empty">No hay mensajes registrados.</p>'}
+ </div></section>`;
+
+ /* Soporte */
+ const tk=Object.values(g('zendesk_tickets.json')||{});
+ h+=`<section id="soporte"><div class="w"><h2>Tickets de soporte</h2><p class="lead">Las veces que hablaste con soporte de Riot.</p>
+ ${tk.length?table([{t:'Fecha'},{t:'Asunto'},{t:'Estado'},{t:'Mensajes',n:1}],tk.map(t=>row([FD(t.create_datetime),esc(t.subject),esc({open:'Abierto',solved:'Resuelto',closed:'Cerrado',pending:'Pendiente'}[t.status]||t.status),String((t.comments||[]).length)],[{},{},{},{n:1}])).join('')):'<p class="empty">Sin tickets.</p>'}
+ </div></section>`;
+
+ /* Archivos */
+ const fl=D.files.filter(f=>!/chat_logs/.test(f.path));
+ h+=`<section id="archivos"><div class="w"><h2>Guía de archivos</h2><p class="lead">Qué contiene cada archivo del zip, para que no tengas que abrirlos. “Vacío” significa que Riot no tiene datos tuyos de eso.</p>
+ ${table([{t:'Archivo'},{t:'Qué es'},{t:'Registros',n:1}],fl.sort((a,b)=>a.path>b.path?1:-1).map(f=>row([`<code>${esc(f.path)}</code>`,esc(fileInfo(f.key)||'—'),f.bad?'No se pudo leer':f.empty?'<span class="empty">Vacío</span>':f.cnt==null?'—':N(f.cnt)],[{},{},{n:1}])).join('')+(D.chats.length?row([`<code>…/chat_logs_v2_uc/</code>`,'Un archivo por partida de League con el chat de esa partida.',N(D.chats.length)+' archivos'],[{},{},{n:1}]):''))}
+ </div></section>`;
+
+ $('#out').innerHTML=h;
+
+ /* tabla de tienda con filtro */
+ const sCols=[{t:'Fecha'},{t:'Objeto'},{t:'Tipo de objeto'},{t:'Cómo lo obtuviste'},{t:'RP',n:1},{t:'Esencia azul',n:1}];
+ const sorted=[...it].sort((a,b)=>P(b.created)-P(a.created));
+ let sLim=50;
+ const drawS=()=>{const q=$('#sq').value.trim().toLowerCase(),c=$('#sc').value;
+  const f=sorted.filter(x=>(!c||x.cat===c)&&(!q||(x.name+' '+tr(T_CAT,x.cat)+' '+tr(T_STORE,x.type)+' '+FD(x.created)+' '+(x.item_id||'')).toLowerCase().includes(q)));
+  $('#stbl').innerHTML=`<p class="note">${N(f.length)} resultados</p>`+table(sCols,f.slice(0,sLim).map(x=>row([FD(x.created),esc(x.name),esc(tr(T_CAT,x.cat)),esc(tr(T_STORE,x.type)),x.rp_delta?(x.rp_delta>0?'+':'')+N(x.rp_delta):'',x.ip_delta?(x.ip_delta>0?'+':'')+N(x.ip_delta):''],sCols)).join(''));
+  $('#smore').hidden=f.length<=sLim};
+ $('#sq').addEventListener('input',()=>{sLim=50;drawS()});$('#sc').addEventListener('change',()=>{sLim=50;drawS()});$('#smore').addEventListener('click',()=>{sLim+=100;drawS()});drawS();
+
+ /* tabla de sesiones */
+ const lCols=[{t:'Fecha y hora'},{t:'Qué pasó'},{t:'Juego o app'},{t:'Dirección IP'}];
+ let lLim=50;
+ const drawL=()=>{const q=$('#lq').value.trim().toLowerCase();
+  const f=lg.filter(x=>!q||(FDT(x.d)+' '+tr(T_LOG,x.event_type)+' '+tr(T_PROD,x.product||'')+' '+(x.ip_address||'')).toLowerCase().includes(q));
+  $('#ltbl').innerHTML=`<p class="note">${N(f.length)} eventos</p>`+table(lCols,f.slice(0,lLim).map(x=>row([FDT(x.d),esc(tr(T_LOG,x.event_type)),esc(tr(T_PROD,x.product||'Desconocido')),esc(x.ip_address||'')],lCols)).join(''));
+  $('#lmore').hidden=f.length<=lLim};
+ $('#lq').addEventListener('input',()=>{lLim=50;drawL()});$('#lmore').addEventListener('click',()=>{lLim+=200;drawL()});drawL();
+}
+}
+</script>
+</body>
+</html>
